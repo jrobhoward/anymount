@@ -115,8 +115,14 @@ jobs:
 
   # macOS is the other runner that can complete a real mount unattended: the
   # NFS backend needs no kext approval, unlike the FUSE fallback.
+  #
+  # Not on the weekly schedule: hosted macOS capacity is short, and a macOS
+  # job that is never acquired by a runner turns the run red with no change
+  # here. `build / macos-latest` still runs weekly; push, pull_request and
+  # workflow_dispatch run this job.
   nfs-mount-smoke-test:
     name: nfs mount smoke test / macos
+    if: github.event_name != 'schedule'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

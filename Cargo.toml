@@ -7,7 +7,6 @@ license = "MIT OR Apache-2.0"
 authors = ["James Howard <jrobhoward@gmail.com>"]
 description = "Cross-platform read-only userspace filesystems: FUSE on Linux, NFS on macOS, Cloud Files on Windows"
 repository = "https://github.com/jrobhoward/anymount"
-homepage = "https://github.com/jrobhoward/anymount"
 keywords = ["filesystem", "fuse", "nfs", "cfapi", "mount"]
 categories = ["filesystem", "os"]
 readme = "README.md"
@@ -79,7 +78,7 @@ tracing = { version = "0.1", optional = true }
 # mounting — a convenience deliberately left to the caller (see README.md's
 # "Opening the mount in a file manager"), not something `anymount` itself
 # does. Dev-only: nothing in the library depends on it.
-opener = "0.8"
+opener = "0.9"
 proptest = "1"
 # Mountpoint-validation tests need a real directory and a real file. Already in
 # the graph as a `proptest` dependency, so naming it here adds no new crate.
@@ -89,7 +88,7 @@ tempfile = "3"
 # `fusermount3` binary, which keeps LGPL libfuse out of the link entirely and
 # allows unprivileged mounts.
 [target.'cfg(target_os = "linux")'.dependencies]
-fuser = { version = "0.18", default-features = false, optional = true }
+fuser = { version = "0.19", default-features = false, optional = true }
 
 # Every Unix, not only the two that mount: `types.rs`'s
 # `current_uid`/`current_gid` and `error.rs`'s `to_errno` are `cfg(unix)`, so
@@ -102,7 +101,7 @@ fuser = { version = "0.18", default-features = false, optional = true }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", optional = true, features = [
+windows = { version = "0.101", optional = true, features = [
     "Win32_Foundation",
     "Win32_Storage_CloudFilters",
     "Win32_Storage_FileSystem",

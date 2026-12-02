@@ -154,7 +154,17 @@ impl<F: ReadOnlyFs> fuser::Filesystem for FuseAdapter<F> {
         }
     }
 
-    fn open(&self, _req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+    // `kill_suid_gid` asks for the suid/sgid bits to be cleared on an open
+    // that truncates. A read-only mount never truncates, and the bits are
+    // whatever `ReadOnlyFs::getattr` reports.
+    fn open(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _flags: OpenFlags,
+        _kill_suid_gid: bool,
+        reply: ReplyOpen,
+    ) {
         match self.fs.open(Ino(ino.0)) {
             Ok(fh) => reply.opened(fuser::FileHandle(fh.0), FopenFlags::empty()),
             Err(e) => reply.error(errno(&e)),

@@ -72,6 +72,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opens nothing by the time it can be read.
 - macOS: the loopback mount now passes `ro`, matching the read-only scope the
   crate already had and the `MNT_RDONLY` the local-socket path sets.
+- Dependencies: `fuser` 0.18 to 0.19 (Linux) and `windows` 0.62 to 0.101
+  (Windows). Neither appears in the public API. The FUSE backend accepts
+  0.19's new `kill_suid_gid` argument to `open` and ignores it: it asks for
+  the suid and sgid bits to be cleared on an open that truncates, which a
+  read-only mount never does. The Windows build needed no source change.
 
 ### Fixed
 
