@@ -6,8 +6,34 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-02
+
+First stable release. The public API is frozen: `ReadOnlyFs`, the value types
+in it, `MountBuilder` and `Mount` will not change shape without a major
+version. See `docs/GAPS.md` for what the crate does not do, and `src/types.rs`
+for why none of the value types are `#[non_exhaustive]`.
+
 ### Added
 
+- `MountBuilder::threads`, setting the worker-thread count. FUSE only, and
+  rejected at `mount()` time on the other backends rather than ignored.
+- `impl From<FsError> for std::io::Error`, for callers bridging into
+  `io::Result`. An `FsError::Io` is returned whole, keeping its kind and raw
+  OS error.
+- `impl Display for Ino` and `impl Display for FileHandle`, rendering the bare
+  number.
+- `FsError::to_errno` is now available on every platform, not only Unix, so
+  the public API has the same shape on all targets.
+- `Caps::empty_mountpoint` and `Caps::threads`, so the new requirements are
+  declared by a backend rather than enforced by one.
+- A `cfapi-mount-smoke-test` CI job that mounts, reads, checksums and unmounts
+  on a Windows runner. The Windows backend previously had no runtime coverage
+  anywhere.
+- CI jobs for `cargo deny check advisories` (also on a weekly schedule) and
+  `cargo publish --dry-run`; `cargo doc` now fails on a broken intra-doc link,
+  and the MSRV job runs the tests rather than only type checking them.
+- Compile-time guards on the public API's auto traits and derives
+  (`tests/api_guard.rs`).
 - macOS: a second NFS transport, an `AF_UNIX` socket with the root file handle
   handed to `mount(2)` directly. The MOUNT protocol never runs, nothing listens
   on the network, and no credential reaches the system mount table — access is
@@ -53,9 +79,26 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   than whatever resolved that morning. One job discards the lockfile and
   resolves fresh, which is what still catches a dependency publishing a release
   this crate cannot build against.
+- A test covering the NFS server across a dropped connection: the accept loop
+  is driven over an `AF_UNIX` socket through more disconnect-and-redial cycles
+  than `MAX_CONNECTIONS` allows, requiring every one to be answered. It pins
+  the worker reaping as much as the reconnection — without it the seventeenth
+  redial waits in the listen backlog until unmount.
 
 ### Changed
 
+- The NFS wire layer — XDR, RPC framing, and the MOUNT and NFS procedure
+  tables — now compiles and tests on every Unix rather than only on macOS.
+  Mounting is still macOS-only. Test count went from 41 to 117.
+- `ReadOnlyFs::readdir` documents that it may return a partial page, and that
+  an empty return is the only way to signal the end of a directory.
+- `#![warn(missing_docs)]` is on, and the 33 public items that had no
+  documentation now have it.
+- `Cargo.toml` declares docs.rs metadata, so the published documentation
+  covers all three platforms rather than only Linux. Its `description` named
+  two platforms of three.
+- The NFS server caps concurrent connections and reaps finished workers,
+  rather than accumulating one thread per connection until unmount.
 - `FsError::context` now reports the error it wraps as
   [`Error::source`](https://doc.rust-lang.org/std/error/trait.Error.html#method.source).
   The chain used to stop at the explanation, so a caller using `anyhow` saw the
@@ -77,93 +120,6 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   0.19's new `kill_suid_gid` argument to `open` and ignores it: it asks for
   the suid and sgid bits to be cleared on an open that truncates, which a
   read-only mount never does. The Windows build needed no source change.
-
-### Fixed
-
-- macOS: `Mount::unmount` no longer reports an error when the mount has already
-  been taken down from outside the process — ejecting the volume in Finder, or
-  running `umount`. `unmount(2)` answers `EINVAL` for a path that is no longer a
-  mount point, which was propagated as a failure even though teardown had
-  otherwise succeeded; the backend now checks whether the path is still a mount
-  point and treats "already gone" as success, matching what the FUSE backend
-  already did. A genuine failure, `EBUSY` from a file still open on the mount
-  for instance, is still reported. `docs/GAPS.md` covers what an OS-initiated
-  unmount does and does not do.
-
-- macOS: `READDIR3` and `READDIRPLUS3` replies carried the first eight bytes of
-  the file-handle secret as the `cookieverf3`, publishing half of it to anyone
-  able to read a directory listing. The verifier is now a constant, which is
-  all it needs to be: a mount's content is immutable for its lifetime.
-- macOS: the file-handle secret comparison is now constant-time. It was
-  previously `==`, and mattered little while the same secret was readable from
-  the mount table; splitting the two values is what made it worth fixing.
-
-### Documented
-
-- `README.md` is reorganised around what a reader decides in order: what the
-  crate mounts and what it will not do, then the trait, then the limits, then
-  the feature flags. The detail it used to carry on the macOS NFS transports
-  now lives in `docs/GAPS.md`. Screenshots of the `memfs` example mounted on
-  each platform are in `docs/screenshots/`, kept out of the published package.
-- `docs/GAPS.md` gains a section on extended attributes, which `README.md`
-  listed as a limitation but which was catalogued nowhere: `listxattr` and
-  `getxattr` are called only by the FUSE backend, so overriding them has no
-  effect on macOS or Windows. It also gains one on the Linux backend needing
-  `fusermount3` installed, the one install step any platform requires.
-- `docs/GAPS.md` is grouped by area — scope, the trait contract, then one
-  section per platform — instead of a flat list, and the cases for cfapi over
-  ProjFS and for NFS over macFUSE have moved to `docs/ARCHITECTURE.md`, which
-  is where the choice between backends belongs. What stays in `docs/GAPS.md`
-  is the constraint a ProjFS backend would still face: its entry points have to
-  be resolved dynamically, since `Client-ProjFS` is off by default and a static
-  import would stop the binary starting on a machine without it.
-- Corrected in `docs/GAPS.md`: there is no FUSE fallback on macOS, so the
-  macFUSE note no longer implies one; the thread-count knob is
-  `MountBuilder::threads`, not `fuser`'s internal `Config::n_threads`;
-  `deny.toml` allows licences rather than named crates, so `onc-rpc` is not
-  "on the allow-list"; and the cfapi read-pattern cross-reference pointed at a
-  section of `docs/GAPS.md` that does not exist.
-- `docs/ARCHITECTURE.md` gains the parts that make it an architecture doc
-  rather than an annotated file listing: the request path, with a diagram of
-  how a read reaches `ReadOnlyFs` by three different routes; the mount
-  lifecycle as a sequence diagram; and which threads call the trait on each
-  backend, with who owns the implementation. `lib.rs` and its `probe` module
-  are in the module map now. The sections that restated `README.md`,
-  `CHANGELOG.md` or `docs/GAPS.md` — design constraints, status, and the
-  per-platform constraint list — are gone, replaced by one on the seams a new
-  backend goes through. `README.md`'s backend section is a pointer to it
-  rather than a second copy of the argument.
-- Spelling is consistent across `README.md` and `docs/`: `-ize` verbs, `-our`
-  nouns. `docs/ARCHITECTURE.md` previously had "materialise" and
-  "materializes" in the same file.
-- Corrected in `CLAUDE.md`: the NFS gating note predated the transport split
-  and named the wrong files. `local.rs`, `tcp.rs` and `NfsHandle` are what is
-  macOS-gated.
-- `docs/NFS_ACCESS_CONTROL_OPTIONS.md` is removed. It was the design note
-  behind the macOS access-control decision, and that decision shipped: the
-  local socket with the root handle supplied directly, the two-secret split
-  behind it, and `nfs_require_local_socket` to refuse the fallback. It had also
-  been shipping to crates.io, unlike the other working documents. Two findings
-  that lived only there have moved into `docs/GAPS.md` — that reconnection over
-  the local socket is untested, and what was ruled out before settling for the
-  handle secret: a reserved source port needs root, peer credentials report
-  uid 0 because the kernel owns the client end, `RPCSEC_GSS` needs Kerberos, and
-  the sysctl that would read mount arguments back is entitlement-gated.
-
-### Added
-
-- A test covering the NFS server across a dropped connection: the accept loop
-  is driven over an `AF_UNIX` socket through more disconnect-and-redial cycles
-  than `MAX_CONNECTIONS` allows, requiring every one to be answered. It pins
-  the worker reaping as much as the reconnection — without it the seventeenth
-  redial waits in the listen backlog until unmount.
-
-## 1.0.0
-
-First stable release. The public API is frozen: `ReadOnlyFs`, the value types
-in it, `MountBuilder` and `Mount` will not change shape without a major
-version. See `docs/GAPS.md` for what the crate does not do, and `src/types.rs`
-for why none of the value types are `#[non_exhaustive]`.
 
 ### Fixed
 
@@ -223,6 +179,23 @@ for why none of the value types are `#[non_exhaustive]`.
   as file content; and cfapi panicked, which the callback boundary swallows,
   leaving the platform to wait out its fetch timeout with no completion. The
   count is now clamped to the buffer at each of the three call sites.
+- macOS: `Mount::unmount` no longer reports an error when the mount has already
+  been taken down from outside the process — ejecting the volume in Finder, or
+  running `umount`. `unmount(2)` answers `EINVAL` for a path that is no longer a
+  mount point, which was propagated as a failure even though teardown had
+  otherwise succeeded; the backend now checks whether the path is still a mount
+  point and treats "already gone" as success, matching what the FUSE backend
+  already did. A genuine failure, `EBUSY` from a file still open on the mount
+  for instance, is still reported. `docs/GAPS.md` covers what an OS-initiated
+  unmount does and does not do.
+
+- macOS: `READDIR3` and `READDIRPLUS3` replies carried the first eight bytes of
+  the file-handle secret as the `cookieverf3`, publishing half of it to anyone
+  able to read a directory listing. The verifier is now a constant, which is
+  all it needs to be: a mount's content is immutable for its lifetime.
+- macOS: the file-handle secret comparison is now constant-time. It was
+  previously `==`, and mattered little while the same secret was readable from
+  the mount table; splitting the two values is what made it worth fixing.
 
 ### Fixed (build)
 
@@ -245,40 +218,52 @@ for why none of the value types are `#[non_exhaustive]`.
   carry the caveat, `docs/GAPS.md` records it with the alternatives that do not
   apply and a two-secret design that would narrow it, and `SECURITY.md`'s scope
   no longer implies that holding the secret is difficult.
-
-### Added
-
-- `MountBuilder::threads`, setting the worker-thread count. FUSE only, and
-  rejected at `mount()` time on the other backends rather than ignored.
-- `impl From<FsError> for std::io::Error`, for callers bridging into
-  `io::Result`. An `FsError::Io` is returned whole, keeping its kind and raw
-  OS error.
-- `impl Display for Ino` and `impl Display for FileHandle`, rendering the bare
-  number.
-- `FsError::to_errno` is now available on every platform, not only Unix, so
-  the public API has the same shape on all targets.
-- `Caps::empty_mountpoint` and `Caps::threads`, so the new requirements are
-  declared by a backend rather than enforced by one.
-- A `cfapi-mount-smoke-test` CI job that mounts, reads, checksums and unmounts
-  on a Windows runner. The Windows backend previously had no runtime coverage
-  anywhere.
-- CI jobs for `cargo deny check advisories` (also on a weekly schedule) and
-  `cargo publish --dry-run`; `cargo doc` now fails on a broken intra-doc link,
-  and the MSRV job runs the tests rather than only type checking them.
-- Compile-time guards on the public API's auto traits and derives
-  (`tests/api_guard.rs`).
-
-### Changed
-
-- The NFS wire layer — XDR, RPC framing, and the MOUNT and NFS procedure
-  tables — now compiles and tests on every Unix rather than only on macOS.
-  Mounting is still macOS-only. Test count went from 41 to 117.
-- `ReadOnlyFs::readdir` documents that it may return a partial page, and that
-  an empty return is the only way to signal the end of a directory.
-- `#![warn(missing_docs)]` is on, and the 33 public items that had no
-  documentation now have it.
-- `Cargo.toml` declares docs.rs metadata, so the published documentation
-  covers all three platforms rather than only Linux. Its `description` named
-  two platforms of three.
-- The NFS server caps concurrent connections and reaps finished workers,
-  rather than accumulating one thread per connection until unmount.
+- `README.md` is reorganized around what a reader decides in order: what the
+  crate mounts and what it will not do, then the trait, then the limits, then
+  the feature flags. The detail it used to carry on the macOS NFS transports
+  now lives in `docs/GAPS.md`. Screenshots of the `memfs` example mounted on
+  each platform are in `docs/screenshots/`, kept out of the published package.
+- `docs/GAPS.md` gains a section on extended attributes, which `README.md`
+  listed as a limitation but which was catalogued nowhere: `listxattr` and
+  `getxattr` are called only by the FUSE backend, so overriding them has no
+  effect on macOS or Windows. It also gains one on the Linux backend needing
+  `fusermount3` installed, the one install step any platform requires.
+- `docs/GAPS.md` is grouped by area — scope, the trait contract, then one
+  section per platform — instead of a flat list, and the cases for cfapi over
+  ProjFS and for NFS over macFUSE have moved to `docs/ARCHITECTURE.md`, which
+  is where the choice between backends belongs. What stays in `docs/GAPS.md`
+  is the constraint a ProjFS backend would still face: its entry points have to
+  be resolved dynamically, since `Client-ProjFS` is off by default and a static
+  import would stop the binary starting on a machine without it.
+- Corrected in `docs/GAPS.md`: there is no FUSE fallback on macOS, so the
+  macFUSE note no longer implies one; the thread-count knob is
+  `MountBuilder::threads`, not `fuser`'s internal `Config::n_threads`;
+  `deny.toml` allows licences rather than named crates, so `onc-rpc` is not
+  "on the allow-list"; and the cfapi read-pattern cross-reference pointed at a
+  section of `docs/GAPS.md` that does not exist.
+- `docs/ARCHITECTURE.md` gains the parts that make it an architecture doc
+  rather than an annotated file listing: the request path, with a diagram of
+  how a read reaches `ReadOnlyFs` by three different routes; the mount
+  lifecycle as a sequence diagram; and which threads call the trait on each
+  backend, with who owns the implementation. `lib.rs` and its `probe` module
+  are in the module map now. The sections that restated `README.md`,
+  `CHANGELOG.md` or `docs/GAPS.md` — design constraints, status, and the
+  per-platform constraint list — are gone, replaced by one on the seams a new
+  backend goes through. `README.md`'s backend section is a pointer to it
+  rather than a second copy of the argument.
+- Spelling is consistent across `README.md` and `docs/`: `-ize` verbs, `-our`
+  nouns. `docs/ARCHITECTURE.md` previously had "materialise" and
+  "materializes" in the same file.
+- Corrected in `CLAUDE.md`: the NFS gating note predated the transport split
+  and named the wrong files. `local.rs`, `tcp.rs` and `NfsHandle` are what is
+  macOS-gated.
+- `docs/NFS_ACCESS_CONTROL_OPTIONS.md` is removed. It was the design note
+  behind the macOS access-control decision, and that decision shipped: the
+  local socket with the root handle supplied directly, the two-secret split
+  behind it, and `nfs_require_local_socket` to refuse the fallback. It had also
+  been shipping to crates.io, unlike the other working documents. Two findings
+  that lived only there have moved into `docs/GAPS.md` — that reconnection over
+  the local socket is untested, and what was ruled out before settling for the
+  handle secret: a reserved source port needs root, peer credentials report
+  uid 0 because the kernel owns the client end, `RPCSEC_GSS` needs Kerberos, and
+  the sysctl that would read mount arguments back is entitlement-gated.
