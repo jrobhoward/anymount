@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- serde 1.0.229, which was yanked, to 1.0.230 in the lock file, so that
+  `cargo deny` passes again. The lock file is not published, so this needs
+  no release.
+
 ## 1.0.0 - 2026-12-02
 
 First stable release. The public API is frozen: `ReadOnlyFs`, the value types
