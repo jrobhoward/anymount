@@ -97,7 +97,7 @@ tempfile = "3"
 # `fusermount3` binary, which keeps LGPL libfuse out of the link entirely and
 # allows unprivileged mounts.
 [target.'cfg(target_os = "linux")'.dependencies]
-fuser = { version = "0.19", default-features = false, optional = true }
+fuser = { version = "0.21", default-features = false, optional = true }
 
 # Every Unix, not only the two that mount: `types.rs`'s
 # `current_uid`/`current_gid` and `error.rs`'s `to_errno` are `cfg(unix)`, so
