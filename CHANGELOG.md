@@ -6,11 +6,23 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-28
+
+A dependency update that fixes a memory-safety bug in the Linux backend. The
+public API is unchanged.
+
+### Fixed
+
+- Linux: mounting through `fusermount3` no longer reads uninitialized memory.
+  The bug was in `fuser` 0.19, where it receives the `/dev/fuse` descriptor
+  from the helper, and is fixed in 0.20.
+
 ### Changed
 
+- Dependencies: `fuser` 0.19 to 0.21 (Linux). It does not appear in the public
+  API, and the FUSE backend needed no source change.
 - serde 1.0.229, which was yanked, to 1.0.230 in the lock file, so that
-  `cargo deny` passes again. The lock file is not published, so this needs
-  no release.
+  `cargo deny` passes again. The lock file is not published.
 
 ## 1.0.0 - 2026-12-02
 
